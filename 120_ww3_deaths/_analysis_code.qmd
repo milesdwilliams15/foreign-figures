@@ -1,0 +1,186 @@
+---
+title: "Untitled"
+format: html
+---
+
+## Setup
+
+```{r packages + settings}
+library(tidyverse)
+library(socsci)
+library(geomtextpath)
+library(coolorrr)
+library(ggrepel)
+library(ggridges)
+library(here)
+library(countrycode)
+library(patchwork)
+set_palette(
+  qualitative = c(
+    "steelblue",
+    "orange",
+    "navy",
+    "red",
+    "green3"
+  ),
+  binary = c("navy", "orange"),
+  sequential = c("white", "navy"),
+  diverging = c("steelblue", "gray30", "red3")
+)
+source(here::here("_helpers", "splot.R"))
+theme_set(my_theme())
+saveit <- function(num = 1, ht = 5, wd = 7) {
+  ggsave(
+    here::here(
+      "120_ww3_deaths",
+      paste0("fig", num, ".png")
+    ),
+    height = ht,
+    width = wd,
+    dpi = 500
+  )
+}
+```
+
+
+## Data
+
+```{r}
+read_csv(
+  here("_data", "mic-conf-1.0.csv")
+) -> dt
+read_csv(
+  here("_data", "micnames", "micnames-1.0.csv")
+) -> names_dt
+names_dt |>
+  left_join(dt, by = "micnum") -> dt
+```
+
+## Figures
+
+```{r barbell}
+#| fig-height: 5
+#| fig-width: 7
+dt |>
+  slice_max(fatalmax, n = 10, with_ties = FALSE) |>
+  mutate(micname = fct_reorder(micname, fatalmax)) |>
+  ggplot(aes(y = micname)) +
+  geom_segment(
+    aes(x = fatalmin, xend = fatalmax, yend = micname),
+    color = "gray60",
+    linewidth = 1
+  ) +
+  geom_point(aes(x = fatalmin), color = "navy", size = 3) +
+  geom_point(aes(x = fatalmax), color = "red3", size = 3) +
+  geom_textvline(
+    xintercept = 1e06,
+    label = "1 million",
+    linetype = 2,
+    family = "mono",
+    fontface = "bold.italic",
+    hjust = .2,
+    vjust = 1.1
+  ) +
+  scale_x_continuous(labels = ~ paste0(.x/1e06, " million")) +
+  labs(
+    x = NULL,
+    y = NULL,
+    subtitle = "Estimated Fatalities for Top 10 Named Wars, 1816-2014\n(min = blue, max = red)",
+    title = "Exceeding 1 Million Battle Deaths is Rare",
+    caption = logo
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.major.x = element_line(color = "gray"),
+    panel.grid.major.y = element_blank()
+  ) 
+saveit(1)
+```
+
+
+From Claude Sonnet 5.5
+
+**Statement:**
+
+Estimated deaths in the Russia–Ukraine war, together with deaths inside Iran and among U.S. troops in the 2026 Iran war, total roughly **847,000 to 872,000 or more**. This includes:
+
+- **Russian military:** more than 700,000 by the end of September 2026 (Meduza and Mediazona estimate)
+- **Ukrainian military:** 125,000 to 150,000 from February 2022 through June 2026 (Center for Strategic and International Studies)
+- **Civilians in the Ukraine war:** at least 17,994 verified from February 2022 through October 2026 (UN, as reported by Ukrainska Pravda)
+- **Deaths inside Iran:** at least 3,636, including 1,701 civilians, 1,221 military and 714 unclassified, as of April 7, 2026 (Human Rights Activists in Iran, as cited by Wikipedia)
+- **U.S. troops in the Iran war:** 23 as of November 4, 2026, including non-hostile deaths (Pentagon data, as reported by Military Times and cited by The Boston Report)
+
+These figures cover different periods and use different methods, so the total is an approximation rather than an official count. It does not include deaths in Lebanon, Israel, Iraq, the Gulf states or Yemen.
+
+---
+
+The exact sum is now **846,653 to 871,653**, so the rounded range doesn't change. Of the 23 U.S. deaths, 15 were under Operation Epic Fury and 8 came in operations since July 7.
+
+**Sources:**
+- [Meduza](https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate)
+- [National Security Journal, citing CSIS](https://nationalsecurityjournal.org/putin-just-crossed-a-red-line-no-one-ever-thought-he-could-hacked-state-records-show-490000-russian-war-dead-in-ukraine/)
+- [Ukrainska Pravda, citing the UN](https://www.pravda.com.ua/eng/news/2026/11/17/8063349/)
+- [Wikipedia, citing HRANA](https://en.wikipedia.org/wiki/Casualties_of_the_2026_Iran_war)
+- [The Boston Report, citing Military Times and Pentagon data](https://thebostonreport.com/warfare/iran-war-tracker/)
+
+
+```{r}
+bind_rows(
+  dt,
+  tibble(
+    micname = "World War III of 2023-",
+    fatalmin = 846653,
+    fatalmax = 871653
+  ) 
+) -> dt
+```
+
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7
+top10 <- dt |>
+  slice_max(fatalmax, n = 10, with_ties = FALSE) |>
+  mutate(micname = fct_reorder(micname, fatalmax))
+
+# Face vector must follow the factor level (axis) order
+ww3_face <- if_else(
+  levels(top10$micname) == "World War III of 2023-",
+  "bold.italic",
+  "plain"
+)
+
+ggplot(top10, aes(y = micname)) +
+  geom_segment(
+    aes(x = fatalmin, xend = fatalmax, yend = micname),
+    color = "gray60",
+    linewidth = 1
+  ) +
+  geom_point(aes(x = fatalmin), color = "navy", size = 3) +
+  geom_point(aes(x = fatalmax), color = "red3", size = 3) +
+  geom_textvline(
+    xintercept = 1e06,
+    label = "1 million",
+    linetype = 2,
+    family = "mono",
+    fontface = "bold.italic",
+    hjust = .2,
+    vjust = 1.1
+  ) +
+  scale_x_continuous(labels = ~ paste0(.x/1e06, " million")) +
+  labs(
+    x = NULL,
+    y = NULL,
+    subtitle = "Estimated Fatalities for Top 10 Named Wars, 1816-2014\n(min = blue, max = red)",
+    title = "WWIII Is the 6th Most Deadly War in 200 years",
+    caption = logo
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text.y = element_text(face = ww3_face),
+    panel.grid.major.x = element_line(color = "gray"),
+    panel.grid.major.y = element_blank()
+  ) 
+saveit(2)
+```
+
