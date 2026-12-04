@@ -54,6 +54,8 @@ read_csv(
 ) -> names_dt
 names_dt |>
   left_join(dt, by = "micnum") -> dt
+dt |>
+  filter(hostlev == 5) -> dt
 ```
 
 ## Figures
@@ -124,13 +126,30 @@ The exact sum is now **846,653 to 871,653**, so the rounded range doesn't change
 - [The Boston Report, citing Military Times and Pentagon data](https://thebostonreport.com/warfare/iran-war-tracker/)
 
 
+After I asked it to remove non-troop deaths:
+
+**Combined troop deaths are roughly 826,000 to 851,000 or more.**
+
+| Troops | Low | High |
+|---|---|---|
+| Russian (through September 2026) | 700,000 | 700,000 |
+| Ukrainian (through June 2026) | 125,000 | 150,000 |
+| Iranian (through April 7, 2026) | 1,221 | 1,221 |
+| U.S., Iran war (as of November 4, 2026) | 23 | 23 |
+| **Total** | **826,244** | **851,244** |
+
+This removes the Ukraine war civilians and the 1,701 civilians in Iran. It also leaves out Iran's 714 unclassified deaths, some of whom may have been troops. The Iranian military figure is likely a significant undercount, and the U.S. figure includes non-hostile deaths. It doesn't include troops from Israel, Lebanon, Iraq, the Gulf states or North Korea.
+
+**Sources:** Meduza/Mediazona (Russian), CSIS (Ukrainian), HRANA (Iranian) and Pentagon data (U.S.), via the links above.
+
+
 ```{r}
 bind_rows(
   dt,
   tibble(
     micname = "World War III of 2023-",
-    fatalmin = 846653,
-    fatalmax = 871653
+    fatalmin = 826244,
+    fatalmax = 851244
   ) 
 ) -> dt
 ```
