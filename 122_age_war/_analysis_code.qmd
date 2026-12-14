@@ -1,0 +1,266 @@
+---
+title: "Untitled"
+format: html
+---
+
+## Setup
+
+```{r packages + settings}
+library(tidyverse)
+library(socsci)
+library(geomtextpath)
+library(coolorrr)
+library(ggrepel)
+library(ggridges)
+library(here)
+library(countrycode)
+library(patchwork)
+set_palette(
+  qualitative = c(
+    "steelblue",
+    "orange",
+    "navy",
+    "red",
+    "green3"
+  ),
+  binary = c("navy", "orange"),
+  sequential = c("white", "navy"),
+  diverging = c("steelblue", "gray30", "red3")
+)
+source(here::here("_helpers", "splot.R"))
+theme_set(my_theme())
+saveit <- function(num = 1, ht = 5, wd = 7) {
+  ggsave(
+    here::here(
+      "122_age_war",
+      paste0("fig", num, ".png")
+    ),
+    height = ht,
+    width = wd,
+    dpi = 500
+  )
+}
+```
+
+
+## Data
+
+```{r}
+library(peacesciencer)
+source(here::here("_helpers", "peacesciencer_extras.R"))
+create_leaderdyadyears(system = "cow") -> dt
+attributes(dt)$ps_data_type <- "dyad_year"
+dt |>
+  add_cow_mids() |>
+  add_democracy() |>
+  add_cow_majors() |>
+  add_relevance() -> dt
+
+# peacesciencer treats the Side A state as the initiator of a MID.
+# In directed dyad-years, sidea1 = 1 means ccode1 was on Side A.
+dt |>
+  mutate(
+    cowmidinit1 = ifelse(
+      cowmidonset == 1 & sidea1 == 1, 1, 0
+    )
+  ) -> dt
+
+# constraints
+library(vdemdata)
+
+constraints <- vdem |>
+  select(
+    country_name, country_text_id, year,
+    v2x_jucon,    # judicial constraints on the executive index
+    v2xlg_legcon, # legislative constraints on the executive index
+    v2xnp_pres    # presidentialism index
+  ) |>
+   mutate(exec_constraints = (v2x_jucon + v2xlg_legcon + 1 - v2xnp_pres) / 3)
+
+constraints |>
+  transmute(
+    ccode1 = countrycode(country_name, "country.name", "cown"),
+    year,
+    v2xnp_pres,
+    exec_constraints
+  ) -> constraints
+
+dt |>
+  left_join(constraints) -> dt
+
+dt |>
+  filter(year < 2015) -> dt
+
+dt |>
+  mutate(
+    cowmidinit1 = ifelse(
+      cowmidinit1 == 1 & hostlev1 > 3, 
+      1, 
+      0
+    )
+  ) -> dt
+```
+
+## Figures
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7
+dt |>
+  mutate(
+    decade = floor(leaderage1/10) * 10,
+    rate = cowmidinit1 / prd2
+  ) |>
+  group_by(decade) |>
+  mean_ci(rate, ci = .84) |>
+  drop_na() |>
+  ggplot() +
+  aes(decade, mean, ymin = lower, ymax = upper) +
+  geom_pointrange() +
+  scale_x_continuous(
+    breaks = seq(10, 100, by = 10),
+    labels = ~ paste0(.x, "s")
+  ) +
+  labs(
+    caption = logo, 
+    x = "\nAge (rounded to decade)",
+    y = NULL,
+    subtitle = "Dyadic conflict initiation rate per conflict opportunity",
+    title = "Octogenarians initiate the most conflicts"
+  ) +
+  geom_text_repel(
+    data = . %>% filter(decade == 80),
+    label = "Rate w/\n84% CI",
+    nudge_x = -15,
+    nudge_y = .005
+  ) +
+  scale_y_continuous(
+    labels = ~ paste0(.x * 100, "%"),
+    breaks = seq(0, .1, by = .01)
+  ) +
+  geom_vline(
+    xintercept = 80,
+    linewidth = 6,
+    alpha = .3
+  )
+saveit(1)
+```
+
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7.5
+dt |>
+  mutate(
+    decade = floor(leaderage1/10) * 10,
+    rate = cowmidinit1 / prd2,
+    dem = frcode(
+      v2x_polyarchy1 < 1/3 ~ "Autocracies",
+      v2x_polyarchy1 < 2/3 ~ "Anocracies",
+      v2x_polyarchy1 >= 2/3 ~ "Democracies"
+    )
+  ) |>
+  group_by(decade, dem) |>
+  mean_ci(rate, ci = .84) |>
+  drop_na() |>
+  ggplot() +
+  aes(decade, mean, ymin = lower, ymax = upper,
+      color = dem) +
+  geom_pointrange(
+    position = position_dodge(1)
+  ) +
+  scale_x_continuous(
+    breaks = seq(10, 100, by = 10),
+    labels = ~ paste0(.x, "s")
+  ) +
+  labs(
+    caption = logo, 
+    x = "\nAge (rounded to decade)",
+    y = NULL,
+    subtitle = "Dyadic conflict initiation rate per conflict opportunity",
+    title = "Octogenarian dictators are the problem\n(40-somethings are the problem in democracies)",
+    color = NULL
+  ) +
+  scale_y_continuous(
+    labels = ~ paste0(.x * 100, "%"),
+    breaks = seq(0, 1, by = .01)
+  ) +
+  geom_vline(
+    xintercept = c(40, 80),
+    linewidth = 6,
+    alpha = .1
+  ) +
+  theme(
+    legend.position = c(.2, .8),
+    legend.direction = "vertical"
+  ) +
+  ggpal()
+saveit(2, wd = 7.5)
+```
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7.5
+dt |>
+  mutate(
+    decade = floor(leaderage1/10) * 10,
+    rate = cowmidinit1 / prd2,
+    pres = frcode(
+      exec_constraints < 1/3 ~ "Low",
+      exec_constraints < 2/3 ~ "Medium",
+      exec_constraints >= 2/3 ~ "High"
+    )
+  ) |>
+  #filter(decade > 30) |>
+  group_by(decade, pres) |>
+  mean_ci(rate, ci = .84) |>
+  drop_na() |>
+  ggplot() +
+  aes(decade, mean, ymin = lower, ymax = upper,
+      color = pres) +
+  geom_pointrange(
+    position = position_dodge(1)
+  ) +
+  scale_x_continuous(
+    breaks = seq(10, 100, by = 10),
+    labels = ~ paste0(.x, "s")
+  ) +
+  labs(
+    caption = logo, 
+    x = "\nAge (rounded to decade)",
+    y = NULL,
+    subtitle = "Dyadic conflict initiation rate per conflict opportunity",
+    title = "Octogenarians with concentrated power are\nthe problem",
+    color = "Constraints"
+  ) +
+  scale_y_continuous(
+    labels = ~ paste0(.x * 100, "%"),
+    breaks = seq(0, 1, by = .05)
+  ) +
+  geom_vline(
+    xintercept = 80,
+    linewidth = 6,
+    alpha = .1
+  ) +
+  theme(
+    legend.position = c(.2, .8),
+    legend.direction = "vertical"
+  ) +
+  ggpal()
+```
+
+```{r}
+constraints |>
+  filter(ccode1 %in% c(2, 365)) |>
+  filter(year > 1991) |>
+  ggplot() +
+  aes(year, exec_constraints, color = ccode1 |> as.factor()) +
+  geom_line()
+```
+
+```{r}
+ggplot(constraints) +
+  aes(v2xnp_pres, exec_constraints) +
+  geom_point()
+```
+

@@ -1,0 +1,218 @@
+---
+title: "X-mas sales"
+format: html
+---
+
+## Setup
+
+```{r packages + settings}
+library(tidyverse)
+library(socsci)
+library(geomtextpath)
+library(coolorrr)
+library(ggrepel)
+library(ggridges)
+library(here)
+library(countrycode)
+library(patchwork)
+set_palette(
+  qualitative = c(
+    "steelblue",
+    "orange",
+    "navy",
+    "red",
+    "green3"
+  ),
+  binary = c("navy", "orange"),
+  sequential = c("white", "navy"),
+  diverging = c("steelblue", "gray30", "red3")
+)
+source(here::here("_helpers", "splot.R"))
+theme_set(my_theme())
+saveit <- function(num = 1, ht = 5, wd = 7) {
+  ggsave(
+    here::here(
+      "121_xmas_sales",
+      paste0("fig", num, ".png")
+    ),
+    height = ht,
+    width = wd,
+    dpi = 500
+  )
+}
+```
+
+## Data
+
+Monthly retail trade volume (index, 2015 = 100), not seasonally adjusted, from
+the OECD STES "Production, sales, work started and orders" dataflow
+(`DF_INDSERV`). Series: `TOVM` (retail trade volume), ISIC `G47` (retail trade,
+except motor vehicles), adjustment `N` (unadjusted).
+
+```{r oecd api}
+oecd_url <- paste0(
+  "https://sdmx.oecd.org/public/rest/data/",
+  "OECD.SDD.STES,DSD_STES@DF_INDSERV,/",
+  ".M.TOVM.IX.G47.N...",
+  "?format=csvfilewithlabels"
+)
+
+retail_raw <- read_csv(oecd_url, show_col_types = FALSE)
+
+retail <- retail_raw |>
+  transmute(
+    ref_area = REF_AREA,
+    country = `Reference area`,
+    date = ym(TIME_PERIOD),
+    retail_index = OBS_VALUE
+  ) |>
+  arrange(ref_area, date)
+
+# Note: includes aggregates (e.g., EA20) alongside countries
+retail |> count(ref_area, country)
+```
+
+### United States
+
+The US is not in the OECD series, so it is built from US Census Bureau
+Monthly Retail Trade data (via FRED) to match the OECD definition: retail trade
+except motor vehicles (NAICS 44-45 minus 441), not seasonally adjusted. Nominal
+sales are deflated with the NSA CPI for commodities to approximate a volume
+measure, then rebased so the 2015 average = 100 (the OECD base).
+
+```{r us data}
+fred <- function(id) {
+  read_csv(
+    paste0("https://fred.stlouisfed.org/graph/fredgraph.csv?id=", id),
+    show_col_types = FALSE
+  )
+}
+
+us <- fred("RSXFSN") |>
+  inner_join(fred("MRTSSM441USN"), by = "observation_date") |>
+  inner_join(fred("CUUR0000SAC"), by = "observation_date") |>
+  transmute(
+    date = observation_date,
+    # Retail trade less motor vehicle & parts dealers, $ millions
+    nominal = RSXFSN - MRTSSM441USN,
+    real = nominal / CUUR0000SAC
+  ) |>
+  mutate(retail_index = 100 * real / mean(real[year(date) == 2015])) |>
+  transmute(
+    ref_area = "USA",
+    country = "United States",
+    date,
+    retail_index
+  )
+
+# CPI is missing for 2025-10 (no release), so that month is NA
+retail_all <- bind_rows(retail, us) |>
+  arrange(ref_area, date)
+```
+
+Thanks Posit Assistant! I'll take it from here...
+
+```{r}
+## clean it up a bit
+retail_all |>
+  transmute(
+    iso3c = countrycode(country, "country.name", "iso3c"),
+    country, 
+    date,
+    year = year(date),
+    retail_index
+  ) |>
+  drop_na(iso3c) -> dt
+```
+
+
+## Figures
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7
+
+dt |>
+  group_by(date) |>
+  mean_ci(retail_index, ci = .84) |>
+  ggplot() +
+  aes(date, mean) +
+  geom_line(
+    color = "navy",
+    linewidth = 1
+  ) +
+  labs(
+    x = NULL,
+    y = NULL,
+    subtitle = "Average Monthly Retail Index -- source: OECD + FRED",
+    title = "Retail spending rises nearly every year",
+    caption = logo
+  )
+```
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7
+
+dt |>
+  group_by(date, year) |>
+  mean_ci(retail_index) |>
+  group_by(year) |>
+  mutate(
+    mean = 100 * mean / mean(mean)
+  ) |>
+  ungroup() |>
+  mutate(
+    month = month(date)
+  ) |>
+  ggplot() +
+  aes(month, mean) +
+  geom_jitter(
+    color = "navy",
+    alpha = .4
+  ) +
+  geom_smooth(
+    color = "orange",
+    se = F
+  ) +
+  scale_x_continuous(
+    breaks = seq(1, 12, by = 1),
+    labels = month.name
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  ) +
+  labs(
+    x = NULL,
+    y = NULL,
+    subtitle = "Yearly Adjusted Average Retail Index -- Source: OECD + FRED",
+    title = "There's no time like Christmastime",
+    caption = logo
+  )
+```
+
+```{r}
+#| fig-height: 5
+#| fig-width: 7
+
+dt |>
+  filter(year == 2026) |>
+  group_by(country) |>
+  mutate(
+    retail_index = retail_index / 
+      mean(retail_index, na.rm = T)
+  ) |>
+  ggplot() +
+  aes(date, retail_index) +
+  geom_line(
+    aes(group = country),
+    linewidth = .5,
+    color = "gray"
+  ) +
+  geom_line(
+    data = . %>% filter(iso3c == "USA"),
+    aes(color = country),
+    linewidth = 1
+  )
+```
+
